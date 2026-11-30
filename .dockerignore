@@ -1,0 +1,44 @@
+# Version control & CI
+.git
+.github
+.gitignore
+.gitattributes
+.pre-commit-config.yaml
+
+# Secrets & local environment files (NEVER bake into image layers)
+.env
+.env.*
+!.env.example
+docker-compose.override.yml
+
+# Python caches & virtual environments
+__pycache__
+*.py[cod]
+*$py.class
+.venv
+venv
+env
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+.coverage.*
+coverage.xml
+htmlcov
+
+# Runtime uploads & local data
+uploads
+data
+*.log
+*.xlsx
+*.xls
+
+# Editor & OS artifacts
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+
+# Documentation
+README.md
+LICENSE

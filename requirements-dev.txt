@@ -1,0 +1,12 @@
+-r requirements.txt
+
+# Testing
+pytest==9.0.2
+pytest-asyncio==1.3.0
+pytest-dotenv>=0.5.2
+pytest-cov==7.0.0
+
+# Static Analysis & Formatting
+mypy==1.19.1
+ruff>=0.11.0
+pre-commit>=3.7.0

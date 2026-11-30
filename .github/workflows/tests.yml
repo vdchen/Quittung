@@ -36,39 +36,37 @@ jobs:
 
       - name: Create .env.test file
         run: |
-          echo "ENVIRONMENT=testing" > .env.test
-          echo "PROJECT_NAME=quittung" >> .env.test
-          echo "SECRET_KEY=test_secret_key_change_me" >> .env.test
-          echo "POSTGRES_USER=postgres" >> .env.test
-          echo "POSTGRES_PASSWORD=postgres" >> .env.test
-          echo "POSTGRES_DB=quittung_test_db" >> .env.test
-          echo "DB_PORT=5432" >> .env.test
-          echo "REDIS_PORT=6379" >> .env.test
+          cat <<'EOF' > .env.test
+          ENVIRONMENT=testing
+          PROJECT_NAME=quittung
+          POSTGRES_USER=postgres
+          POSTGRES_PASSWORD=postgres
+          POSTGRES_DB=quittung_test_db
+          DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/quittung_test_db
+          REDIS_URL=redis://redis:6379/0
+          GOOGLE_API_KEY=${{ secrets.GOOGLE_API_KEY }}
+          TELEGRAM_BOT_TOKEN=${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_WEBHOOK_SECRET=ci-test-webhook-secret
+          API_KEY=test-api-key-789
+          EOF
 
-          # Internal Docker network URLs
-          echo "DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/quittung_test_db" >> .env.test
-          echo "REDIS_URL=redis://redis:6379/0" >> .env.test
-
-          # Optional secrets (from GitHub Secrets)
-          echo "GOOGLE_API_KEY=${{ secrets.GOOGLE_API_KEY }}" >> .env.test
-          echo "TELEGRAM_BOT_TOKEN=${{ secrets.TELEGRAM_BOT_TOKEN }}" >> .env.test
-          echo "TELEGRAM_WEBHOOK_SECRET=ci-test-webhook-secret" >> .env.test
-          echo "API_KEY=test-api-key-789" >> .env.test
-
-      - name: Run tests in Docker
+      - name: Run unit & integration-mock tests in Docker
         env:
-          ENVIRONMENT: testing
-          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
-          DATABASE_URL: "postgresql+asyncpg://postgres:postgres@db:5432/quittung_test_db"
-          REDIS_URL: "redis://redis:6379/0"
+          BUILD_TARGET: test
+          ENV_FILE: .env.test
         run: |
-          # The database creation is handled automatically by app code
-          # in migrations/env.py and tests/conftest.py.
-          ENV_FILE=.env.test docker compose -p quittung run --rm api \
-            pytest --cov=app --cov-report=xml --cov-report=term-missing --cov-fail-under=80
+          mkdir -p coverage && chmod 777 coverage
+          docker compose -p quittung run --rm \
+            -v "$PWD/coverage:/tmp/coverage" \
+            api \
+            pytest -m "not integration" \
+              --cov=app \
+              --cov-report=xml:/tmp/coverage/coverage.xml \
+              --cov-report=term-missing \
+              --cov-fail-under=80
 
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v3
+        uses: codecov/codecov-action@v5
         with:
-          file: ./coverage.xml
+          files: ./coverage/coverage.xml
           fail_ci_if_error: false

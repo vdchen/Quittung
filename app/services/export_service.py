@@ -1,18 +1,21 @@
-import uuid
-import pandas as pd
 import asyncio
 import os
+import uuid
+
+import pandas as pd
 from sqlalchemy import select
-from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.models.receipt import Receipt
+from sqlalchemy.orm import selectinload
+
 from app.core.config import settings
+from app.models.receipt import Receipt
+
 
 async def generate_expenses_report(
-        db: AsyncSession, 
-        telegram_id: int,
-        file_name: str = None
-        ) -> str:
+    db: AsyncSession,
+    telegram_id: int,
+    file_name: str | None = None,
+) -> str | None:
     
     if file_name is None:
         file_name = f"report_{telegram_id}_{uuid.uuid4().hex[:8]}.xlsx"

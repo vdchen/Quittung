@@ -16,7 +16,9 @@ which is compatible with Datadog, Loki, CloudWatch, etc.
 
 import logging
 import sys
+
 import structlog
+
 from app.core.config import settings
 
 

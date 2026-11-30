@@ -1,76 +1,31 @@
-# FastAPI and Server
+# FastAPI and ASGI Server
 fastapi==0.128.7
 uvicorn[standard]==0.40.0
 pydantic==2.12.5
 pydantic-settings==2.12.0
 python-multipart==0.0.22
-uvloop==0.19.0; sys_platform != 'win32'  # Skipped on Windows
 
-# AI and Multimodal
-google-ai-generativelanguage==0.6.15
-google-api-core==2.30.1
-google-api-python-client==2.193.0
-google-auth==2.49.1
-google-auth-httplib2==0.3.1
+# Multimodal AI
 google-genai==1.73.0
-google-generativeai==0.8.6
-googleapis-common-protos==1.73.1
-tenacity==9.1.4
 
-# Telegram Bot
+# Telegram Bot & HTTP Client
 aiogram==3.26.0
+httpx==0.28.1
 
-# Database
+# Database & Migrations
 alembic==1.18.4
 asyncpg==0.31.0
 sqlalchemy[asyncio]==2.0.46
-python-dateutil>=2.9.0
 
-# Data Processing and Export
+# Data Processing & Excel Export
 pandas==3.0.2
 openpyxl==3.1.5
 
-# Tasks and Async
+# Task Queue, Async I/O & Rate Limiting
 redis[hiredis]==7.1.1
 celery>=5.4,<6.0
-watchdog>=4.0
 aiofiles>=24.1.0
-
-#Cache
-aiocache==0.12.3
-
-# Auth and Security
 fastapi-limiter==0.1.6
-pyjwt==2.11.0
-bcrypt==5.0.0
-pwdlib[argon2]>=0.2.1
-python-dotenv==1.2.1
-email-validator==2.3.0
 
-# Utilities
+# Observability
 structlog>=24.0
-python-magic>=0.4.27
-
-# Development and Shell
-ipython==9.10.0
-
-# Testing
-pytest==9.0.2
-pytest-asyncio==1.3.0
-pytest-dotenv>=0.5.2
-pytest-cov==7.0.0
-httpx==0.28.1
-faker==40.4.0
-aiosqlite==0.22.1
-
-# Type checking
-mypy==1.19.1
-
-# Linting and formatting
-ruff>=0.11.0
-
-# Pre-commit hooks
-pre-commit>=3.7.0
-
-#CLI Manager
-typer==0.23.2

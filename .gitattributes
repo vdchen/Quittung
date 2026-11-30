@@ -1,0 +1,8 @@
+# Enforce LF line endings across all platforms
+* text=auto eol=lf
+
+# Keep binary fixtures untouched
+*.pdf binary
+*.png binary
+*.jpg binary
+*.xlsx binary

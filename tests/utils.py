@@ -1,5 +1,6 @@
 from app.core.config import settings
 
+
 def get_url(path: str) -> str:
     """
     Constructs a full API path, ensuring no double slashes.

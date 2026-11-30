@@ -1,10 +1,13 @@
-import pytest
 from pathlib import Path
+
+import pytest
+
 from app.services.ai_service import process_receipt_image
 
 # Path to test receipt
 TEST_IMAGE_PATH = Path(__file__).parent / "sample_receipt.pdf"
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_process_receipt_integration():
     """
