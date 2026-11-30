@@ -10,6 +10,7 @@ Keeping presentation logic (HTML templates, emoji, formatting) here means:
 """
 
 import html
+
 from app.schemas.receipt import ReceiptExtractionSchema
 
 
@@ -64,7 +65,7 @@ def format_receipt_error_protected() -> str:
 
 def format_receipt_error_generic(message: str) -> str:
     """Notification sent for unrecoverable client-side errors."""
-    return f"❌ <b>Processing Failed:</b> {message}"
+    return f"❌ <b>Processing Failed:</b> {html.escape(message)}"
 
 
 def format_receipt_error_ai_validation() -> str:

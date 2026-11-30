@@ -1,14 +1,17 @@
-import pytest
 from datetime import datetime
-from unittest.mock import AsyncMock, patch, mock_open
+from unittest.mock import AsyncMock, mock_open, patch
+
 import httpx
-from app.tasks.worker import process_receipt_task, generate_export_task, send_telegram_message
-from app.schemas.receipt import ReceiptExtractionSchema, LineItemSchema
+import pytest
+
 from app.models.receipt import Receipt
+from app.schemas.receipt import LineItemSchema, ReceiptExtractionSchema
 from app.services.notifications import (
     format_receipt_duplicate,
     format_receipt_error_ai_unavailable,
 )
+from app.tasks.worker import generate_export_task, process_receipt_task, send_telegram_message
+
 
 @pytest.fixture
 def mock_extraction_result():

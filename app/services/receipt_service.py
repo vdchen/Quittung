@@ -1,29 +1,32 @@
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
-from app.models.receipt import Receipt, LineItem
-from app.schemas.receipt import ReceiptExtractionSchema
-from datetime import datetime, timezone
-import logging
+from datetime import UTC, datetime
 
-logger = logging.getLogger(__name__)
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.logging import get_logger
+from app.models.receipt import LineItem, Receipt
+from app.schemas.receipt import ReceiptExtractionSchema
+
+logger = get_logger(__name__)
 
 
 async def save_extracted_receipt(
     db: AsyncSession,
     extraction: ReceiptExtractionSchema,
-    telegram_id: int,
-    file_path: str = None,
-) -> Receipt:
+    telegram_id: int | None,
+    file_path: str | None = None,
+) -> Receipt | None:
     """
     Orchestrates the creation of a Receipt and its associated LineItems.
     Returns None if the receipt is a duplicate (same merchant, amount, date).
     """
     if await is_duplicate(db, telegram_id, extraction):
-        logger.info(f"Duplicate receipt detected for user {telegram_id}. Skipping.")
+        logger.info("duplicate_receipt_detected", telegram_id=telegram_id)
         return None
 
     try:
-        valid_date = extraction.date or datetime.now(timezone.utc)
+        valid_date = extraction.date or datetime.now(UTC)
 
         new_receipt = Receipt(
             telegram_id=telegram_id,
@@ -57,27 +60,34 @@ async def save_extracted_receipt(
         await db.refresh(new_receipt, attribute_names=["items"])
 
         logger.info(
-            f"Receipt from {new_receipt.merchant_name} saved with ID: {new_receipt.id}"
+            "receipt_saved",
+            receipt_id=new_receipt.id,
+            merchant=new_receipt.merchant_name,
         )
         return new_receipt
 
+    except IntegrityError as e:
+        await db.rollback()
+        error_msg = str(e).lower()
+        if "unique" in error_msg or "duplicate" in error_msg or "uq_receipt_duplicate" in error_msg:
+            logger.info("duplicate_receipt_blocked_by_db", telegram_id=telegram_id)
+            return None
+        logger.error("receipt_integrity_error", error=str(e))
+        raise
     except Exception as e:
         await db.rollback()
-        
-        # Handle race condition where two workers try to insert the same receipt at once
-        # causing a UniqueConstraint violation in the database.
-        error_msg = str(e).lower()
-        if "unique" in error_msg or "duplicate" in error_msg:
-            logger.info(f"Duplicate receipt blocked by DB constraint for user {telegram_id}.")
-            return None
-            
-        logger.error(f"Failed to save receipt: {str(e)}")
+        logger.error("receipt_save_failed", error=str(e))
         raise
 
 
 async def is_duplicate(
-    db: AsyncSession, telegram_id: int, extraction: ReceiptExtractionSchema
+    db: AsyncSession, telegram_id: int | None, extraction: ReceiptExtractionSchema
 ) -> bool:
+    # Without an extracted purchase date, SQL `date = NULL` cannot match saved rows
+    # (which fall back to current UTC timestamp). Skip the pre-check cleanly.
+    if extraction.date is None:
+        return False
+
     stmt = select(Receipt).where(
         Receipt.telegram_id == telegram_id,
         Receipt.merchant_name == extraction.merchant_name,

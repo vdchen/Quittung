@@ -1,4 +1,5 @@
 from celery import Celery
+
 from app.core.config import settings
 
 celery_app = Celery(
@@ -7,10 +8,6 @@ celery_app = Celery(
     backend=settings.REDIS_URL,
     include=["app.tasks.worker"],
 )
-
-celery_app.conf.task_routes = {
-    # "app.tasks.worker.process_receipt_task": "main-queue",
-}
 
 # Expire task results after 1 hour to prevent Redis memory accumulation.
 celery_app.conf.result_expires = 3600

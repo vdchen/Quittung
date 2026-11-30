@@ -1,11 +1,13 @@
-from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import field_validator
-from typing import List, Union
 import os
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
 
 # Bootstrap Settings class to detect environment without os.getenv
 class EnvBootstrap(BaseSettings):
     ENVIRONMENT: str = "development"
+
 
 _env = EnvBootstrap()
 TARGET_ENV_FILE = ".env.test" if _env.ENVIRONMENT == "testing" else ".env"
@@ -17,7 +19,6 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
     ENVIRONMENT: str = "development"
     DEBUG: bool = False
-    API_URL: str = "http://api:8000/api/v1"
 
     # Database
     DATABASE_URL: str
@@ -26,15 +27,14 @@ class Settings(BaseSettings):
     REDIS_URL: str
 
     # Security
-    SECRET_KEY: str
     API_KEY: str | None = None
-    CORS_ORIGINS: Union[List[str], str] = ["*"]
+    CORS_ORIGINS: list[str] | str = ["http://localhost:8000"]
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
-    def assemble_cors_origins(cls, v: Union[str, List[str]]) -> Union[List[str], str]:
+    def assemble_cors_origins(cls, v: str | list[str]) -> list[str] | str:
         if isinstance(v, str) and not v.startswith("["):
-            return [i.strip() for i in v.split(",")]
+            return [i.strip() for i in v.split(",") if i.strip()]
         return v
 
     # Integrations
@@ -56,9 +56,9 @@ class Settings(BaseSettings):
         if not os.path.exists(v):
             os.makedirs(v, exist_ok=True)
         return v
-    
+
     # Supported file formats for Gemini
-    SUPPORTED_MIME_TYPES: List[str] = [
+    SUPPORTED_MIME_TYPES: list[str] = [
         "image/jpeg",
         "image/png",
         "image/webp",
@@ -66,11 +66,11 @@ class Settings(BaseSettings):
         "image/heif",
         "application/pdf",
     ]
-    
+
     model_config = SettingsConfigDict(
         env_file=TARGET_ENV_FILE,
         env_file_encoding="utf-8",
-        extra="ignore"
+        extra="ignore",
     )
 
 

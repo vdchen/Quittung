@@ -1,8 +1,14 @@
-import redis.asyncio as redis
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+
+import redis.asyncio as redis
+from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi_limiter import FastAPILimiter
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
+
 from app.api.endpoints.v1.api import api_router
 from app.core.config import settings
 from app.core.logging import configure_logging, get_logger
@@ -42,11 +48,11 @@ def get_application() -> FastAPI:
     )
 
     # CORS — must be registered before routers so it wraps all responses.
-    # Origins are configured via CORS_ORIGINS in .env; set explicitly in production.
+    # Never pair wildcard origins with allow_credentials=True (violates CORS spec).
     _app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.CORS_ORIGINS,
-        allow_credentials=True,
+        allow_credentials="*" not in settings.CORS_ORIGINS,
         allow_methods=["*"],
         allow_headers=["*"],
     )
@@ -64,21 +70,19 @@ async def health_check():
     """
     Liveness + readiness probe.
 
-    Checks both the PostgreSQL database and the Redis broker. Returns 200 only
-    if all dependencies are reachable. Orchestrators (Kubernetes, Docker, etc.)
-    can use this endpoint to determine whether to route traffic to this instance.
+    Checks both the PostgreSQL database and the Redis broker. Returns HTTP 200
+    only if all dependencies are reachable; otherwise returns HTTP 503 so
+    orchestrators (Kubernetes, Docker, load balancers) stop routing traffic.
     """
-    from sqlalchemy.ext.asyncio import create_async_engine
-    from sqlalchemy import text
-    from sqlalchemy.pool import NullPool
-
     health = {"status": "ok", "checks": {}}
 
     # --- Redis check ---
     try:
         r = redis.from_url(settings.REDIS_URL, encoding="utf-8", decode_responses=True)
-        await r.ping()
-        await r.close()
+        try:
+            await r.ping()
+        finally:
+            await r.close()
         health["checks"]["redis"] = "ok"
     except Exception as exc:
         logger.error("health_check_redis_failed", error=str(exc))
@@ -88,16 +92,23 @@ async def health_check():
     # --- Database check ---
     try:
         engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
-        async with engine.connect() as conn:
-            await conn.execute(text("SELECT 1"))
-        await engine.dispose()
+        try:
+            async with engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+        finally:
+            await engine.dispose()
         health["checks"]["database"] = "ok"
     except Exception as exc:
         logger.error("health_check_db_failed", error=str(exc))
         health["checks"]["database"] = "error"
         health["status"] = "degraded"
 
-    return health
+    http_status = (
+        status.HTTP_200_OK
+        if health["status"] == "ok"
+        else status.HTTP_503_SERVICE_UNAVAILABLE
+    )
+    return JSONResponse(content=health, status_code=http_status)
 
 
 @app.get("/", tags=["System"])

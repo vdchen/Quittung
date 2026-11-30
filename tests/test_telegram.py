@@ -1,6 +1,26 @@
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
+
 import pytest
-from unittest.mock import AsyncMock, patch, MagicMock, mock_open
+from aiogram import types
+from fastapi import HTTPException
+
+from app.api.endpoints.v1.telegram import (
+    _get_bot,
+    command_export_handler,
+    command_start_handler,
+    handle_webhook_document,
+    handle_webhook_photo,
+)
 from tests.utils import get_url
+
+
+def _make_mock_bot(file_path: str = "photos/file.jpg") -> AsyncMock:
+    mock_bot = AsyncMock()
+    mock_bot.get_file.return_value = MagicMock(file_path=file_path)
+    mock_bot.session = MagicMock()
+    mock_bot.session.close = AsyncMock()
+    return mock_bot
+
 
 @pytest.mark.asyncio
 async def test_telegram_webhook_invalid_secret(client):
@@ -11,7 +31,7 @@ async def test_telegram_webhook_invalid_secret(client):
         response = await client.post(
             get_url("/telegram/webhook"),
             json={"update_id": 1},
-            headers={"X-Telegram-Bot-Api-Secret-Token": "wrong-secret"}
+            headers={"X-Telegram-Bot-Api-Secret-Token": "wrong-secret"},
         )
 
         assert response.status_code == 403
@@ -28,111 +48,101 @@ async def test_telegram_webhook_missing_secret_returns_500(client):
         response = await client.post(
             get_url("/telegram/webhook"),
             json={"update_id": 1},
-            headers={"X-Telegram-Bot-Api-Secret-Token": "any-value"}
+            headers={"X-Telegram-Bot-Api-Secret-Token": "any-value"},
         )
 
         assert response.status_code == 500
         assert "misconfiguration" in response.json()["detail"].lower()
 
-@pytest.mark.asyncio
-async def test_telegram_webhook_success(client):
-    """Verify that a valid webhook request feeds the update to the dispatcher."""
-    with patch("app.api.endpoints.v1.telegram.settings") as mock_settings, \
-         patch("app.api.endpoints.v1.telegram.dp.feed_update", new_callable=AsyncMock) as mock_feed:
-        
-        mock_settings.TELEGRAM_WEBHOOK_SECRET = "super-secret"
-        mock_settings.TELEGRAM_BOT_TOKEN = "fake:token"
-        
-        # Mocking the Bot creation inside telegram_webhook
-        with patch("app.api.endpoints.v1.telegram.Bot"):
-            response = await client.post(
-                get_url("/telegram/webhook"),
-                json={"update_id": 123},
-                headers={"X-Telegram-Bot-Api-Secret-Token": "super-secret"}
-            )
-            
-            assert response.status_code == 200
-            assert response.json() == {"status": "ok"}
-            mock_feed.assert_called_once()
 
 @pytest.mark.asyncio
-async def test_command_start(client):
+async def test_telegram_webhook_success(client):
+    """Verify that a valid webhook request feeds the update and closes the bot session."""
+    mock_bot = _make_mock_bot()
+    with (
+        patch("app.api.endpoints.v1.telegram.settings") as mock_settings,
+        patch("app.api.endpoints.v1.telegram.dp.feed_update", new_callable=AsyncMock) as mock_feed,
+        patch("app.api.endpoints.v1.telegram.Bot", return_value=mock_bot),
+    ):
+        mock_settings.TELEGRAM_WEBHOOK_SECRET = "super-secret"
+        mock_settings.TELEGRAM_BOT_TOKEN = "fake:token"
+
+        response = await client.post(
+            get_url("/telegram/webhook"),
+            json={"update_id": 123},
+            headers={"X-Telegram-Bot-Api-Secret-Token": "super-secret"},
+        )
+
+        assert response.status_code == 200
+        assert response.json() == {"status": "ok"}
+        mock_feed.assert_called_once()
+        mock_bot.session.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_command_start():
     """Test the /start command handler."""
-    from aiogram import types
-    from app.api.endpoints.v1.telegram import command_start_handler
-    
-    # Mocking a message
     message = AsyncMock(spec=types.Message)
-    # Manually setup nested attributes for spec'd mock
     message.from_user = MagicMock()
     message.from_user.full_name = "Test User"
     message.answer = AsyncMock()
-    
+
     await command_start_handler(message)
-    
+
     message.answer.assert_called_once()
     args, _ = message.answer.call_args
     assert "Hi Test User!" in args[0]
 
+
 @pytest.mark.asyncio
-async def test_command_export(client):
+async def test_command_export():
     """Test the /export command handler triggers the celery task."""
-    from aiogram import types
-    from app.api.endpoints.v1.telegram import command_export_handler
-    
     message = AsyncMock(spec=types.Message)
     message.chat = MagicMock()
     message.chat.id = 999
     message.answer = AsyncMock()
-    
+
     with patch("app.api.endpoints.v1.telegram.generate_export_task.delay") as mock_task:
         await command_export_handler(message)
-        
-        # Using unittest.mock.ANY for the uuid-based filename
-        from unittest.mock import ANY
+
         mock_task.assert_called_once_with(ANY, 999)
-        message.answer.assert_called_once_with("⏳ Generating your Excel report... Please wait a moment.")
+        message.answer.assert_called_once_with(
+            "⏳ Generating your Excel report... Please wait a moment."
+        )
+
 
 @pytest.mark.asyncio
-async def test_handle_webhook_photo(client):
-    """Test photo upload handler."""
-    from aiogram import types
-    from app.api.endpoints.v1.telegram import handle_webhook_photo
-    
+async def test_handle_webhook_photo():
+    """Test photo upload handler streams download, closes bot session, and queues task."""
     message = AsyncMock(spec=types.Message)
     message.chat = MagicMock()
     message.chat.id = 123
-    # Mock photo (list of PhotoSize, we take the last one)
     photo_mock = MagicMock(spec=types.PhotoSize)
     photo_mock.file_id = "photo_id"
     message.photo = [photo_mock]
     message.answer = AsyncMock()
-    
-    # Mock Bot and httpx
-    mock_bot = AsyncMock()
-    mock_bot.get_file.return_value = MagicMock(file_path="photos/file.jpg")
-    
-    mock_resp = MagicMock()
-    mock_resp.status_code = 200
-    mock_resp.content = b"fake-photo-binary"
-    
-    with patch("app.api.endpoints.v1.telegram._get_bot", return_value=mock_bot), \
-         patch("httpx.AsyncClient.get", return_value=mock_resp), \
-         patch("builtins.open", mock_open()), \
-         patch("os.makedirs"), \
-         patch("app.api.endpoints.v1.telegram.process_receipt_task.delay") as mock_task:
-        
+
+    mock_bot = _make_mock_bot("photos/file.jpg")
+
+    with (
+        patch("app.api.endpoints.v1.telegram._get_bot", return_value=mock_bot),
+        patch(
+            "app.api.endpoints.v1.telegram._download_telegram_file",
+            new_callable=AsyncMock,
+            return_value=(True, None),
+        ),
+        patch("app.api.endpoints.v1.telegram.process_receipt_task.delay") as mock_task,
+    ):
         await handle_webhook_photo(message)
-        
+
         mock_task.assert_called_once()
+        mock_bot.session.close.assert_awaited_once()
         message.answer.assert_called_once_with("✅ Processing your receipt now!")
 
+
 @pytest.mark.asyncio
-async def test_handle_webhook_document(client):
+async def test_handle_webhook_document():
     """Test document (PDF) upload handler."""
-    from aiogram import types
-    from app.api.endpoints.v1.telegram import handle_webhook_document
-    
     message = AsyncMock(spec=types.Message)
     message.chat = MagicMock()
     message.chat.id = 456
@@ -142,32 +152,77 @@ async def test_handle_webhook_document(client):
     doc_mock.mime_type = "application/pdf"
     message.document = doc_mock
     message.answer = AsyncMock()
-    
-    mock_bot = AsyncMock()
-    mock_bot.get_file.return_value = MagicMock(file_path="docs/file.pdf")
-    
-    mock_resp = MagicMock()
-    mock_resp.status_code = 200
-    mock_resp.content = b"fake-pdf-binary"
-    
-    with patch("app.api.endpoints.v1.telegram._get_bot", return_value=mock_bot), \
-         patch("httpx.AsyncClient.get", return_value=mock_resp), \
-         patch("builtins.open", mock_open()), \
-         patch("os.makedirs"), \
-         patch("app.api.endpoints.v1.telegram.process_receipt_task.delay") as mock_task:
-        
+
+    mock_bot = _make_mock_bot("docs/file.pdf")
+
+    with (
+        patch("app.api.endpoints.v1.telegram._get_bot", return_value=mock_bot),
+        patch(
+            "app.api.endpoints.v1.telegram._download_telegram_file",
+            new_callable=AsyncMock,
+            return_value=(True, None),
+        ),
+        patch("app.api.endpoints.v1.telegram.process_receipt_task.delay") as mock_task,
+    ):
         await handle_webhook_document(message)
-        
-        from unittest.mock import ANY
+
         mock_task.assert_called_once_with(ANY, "application/pdf", 456)
+        mock_bot.session.close.assert_awaited_once()
         message.answer.assert_called_once_with("✅ Processing your receipt now!")
+
+
+@pytest.mark.asyncio
+async def test_handle_webhook_document_unsupported_mime():
+    """Verify unsupported Telegram document MIME types are rejected before download."""
+    message = AsyncMock(spec=types.Message)
+    message.chat = MagicMock()
+    message.chat.id = 456
+    doc_mock = MagicMock(spec=types.Document)
+    doc_mock.mime_type = "application/x-msdownload"
+    message.document = doc_mock
+    message.answer = AsyncMock()
+
+    with patch("app.api.endpoints.v1.telegram.process_receipt_task.delay") as mock_task:
+        await handle_webhook_document(message)
+
+        mock_task.assert_not_called()
+        message.answer.assert_called_once()
+        assert "unsupported" in message.answer.call_args[0][0].lower()
+
+
+@pytest.mark.asyncio
+async def test_handle_webhook_document_too_large():
+    """Verify oversized Telegram documents notify the user and are not queued."""
+    message = AsyncMock(spec=types.Message)
+    message.chat = MagicMock()
+    message.chat.id = 456
+    doc_mock = MagicMock(spec=types.Document)
+    doc_mock.file_id = "big_doc"
+    doc_mock.mime_type = "application/pdf"
+    message.document = doc_mock
+    message.answer = AsyncMock()
+
+    mock_bot = _make_mock_bot("docs/big.pdf")
+
+    with (
+        patch("app.api.endpoints.v1.telegram._get_bot", return_value=mock_bot),
+        patch(
+            "app.api.endpoints.v1.telegram._download_telegram_file",
+            new_callable=AsyncMock,
+            return_value=(False, "file_too_large"),
+        ),
+        patch("app.api.endpoints.v1.telegram.process_receipt_task.delay") as mock_task,
+    ):
+        await handle_webhook_document(message)
+
+        mock_task.assert_not_called()
+        mock_bot.session.close.assert_awaited_once()
+        assert "too large" in message.answer.call_args[0][0].lower()
+
 
 @pytest.mark.asyncio
 async def test_get_bot_missing_token():
     """Verify that _get_bot raises HTTPException when token is missing."""
-    from app.api.endpoints.v1.telegram import _get_bot
-    from fastapi import HTTPException
-    
     with patch("app.api.endpoints.v1.telegram.settings") as mock_settings:
         mock_settings.TELEGRAM_BOT_TOKEN = None
         with pytest.raises(HTTPException) as exc:

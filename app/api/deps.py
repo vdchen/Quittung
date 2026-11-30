@@ -1,6 +1,8 @@
 import secrets
-from fastapi import Security, HTTPException, status
+
+from fastapi import HTTPException, Security, status
 from fastapi.security.api_key import APIKeyHeader
+
 from app.core.config import settings
 
 # define the header scheme for Swagger UI

@@ -1,8 +1,10 @@
 import asyncio
+
 from google import genai
 from google.genai import types
-from app.schemas.receipt import ReceiptExtractionSchema
+
 from app.core.config import settings
+from app.schemas.receipt import ReceiptExtractionSchema
 
 
 def _get_genai_client() -> genai.Client:

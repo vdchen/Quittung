@@ -1,81 +1,71 @@
-FROM python:3.11-slim
+# ==============================================================================
+# Stage 1: Builder — compile wheels so build tools never ship in production
+# ==============================================================================
+FROM python:3.11-slim AS builder
 
-# Set working directory
-WORKDIR /app
+ENV PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# Set environment variables
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends gcc && \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /build
+COPY requirements.txt .
+RUN pip wheel --no-cache-dir --wheel-dir /wheels -r requirements.txt
+
+# ==============================================================================
+# Stage 2: Runtime base — minimal, non-root production environment
+# ==============================================================================
+FROM python:3.11-slim AS runtime
+
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# Install system dependencies
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends \
-    gcc \
-    postgresql-client \
-    && rm -rf /var/lib/apt/lists/*
+RUN groupadd --gid 1000 appuser && \
+    useradd --uid 1000 --gid appuser --shell /bin/bash --create-home appuser
 
-# Copy requirements
-COPY requirements.txt .
+WORKDIR /app
 
-# Install Python dependencies
-RUN pip install --upgrade pip && \
-    pip install -r requirements.txt
+COPY --from=builder /wheels /wheels
+RUN pip install --no-cache-dir --no-index --find-links=/wheels /wheels/* && \
+    rm -rf /wheels
 
-# Copy the entrypoint script
 COPY entrypoint.sh /entrypoint.sh
-# Make it executable
-RUN chmod +x /entrypoint.sh    
+RUN chmod +x /entrypoint.sh
 
-# Copy application code
-COPY . .
+COPY --chown=appuser:appuser alembic.ini .
+COPY --chown=appuser:appuser migrations/ ./migrations/
+COPY --chown=appuser:appuser app/ ./app/
+COPY --chown=appuser:appuser scripts/ ./scripts/
 
-# Create IPython profile for async support
-RUN ipython profile create && \
-    mkdir -p /root/.ipython/profile_default/startup
+RUN mkdir -p /app/uploads && chown -R appuser:appuser /app
 
-# Configure IPython for async and project imports
-RUN echo "import asyncio\n\
-import sys\n\
-from pathlib import Path\n\
-\n\
-sys.path.insert(0, '/app')\n\
-\n\
-import uvloop\n\
-uvloop.install()\n\
-\n\
-from IPython import get_ipython\n\
-ipython = get_ipython()\n\
-if ipython:\n\
-    ipython.enable_gui = lambda gui: None\n\
-\n\
-from app.core.config import settings\n\
-from app.db.session import get_db, async_session_maker\n\
-\n\
-print('='*60)\n\
-print('Quittung - Async Dev Shell')\n\
-print('='*60)\n\
-print('Available imports:')\n\
-print('  - settings: Application configuration')\n\
-print('  - get_db: FastAPI DB dependency')\n\
-print('  - async_session_maker: SQLAlchemy session factory')\n\
-print('='*60)\n\
-" > /root/.ipython/profile_default/startup/00-async-setup.py
+USER appuser
 
-# Set IPython as default shell
-ENV SHELL=/usr/local/bin/ipython
-ENV IPYTHONDIR=/root/.ipython
-
-# Expose port
 EXPOSE 8000
 
-#LN/CRLF conversion
-RUN apt-get update && apt-get install -y dos2unix && \
-    dos2unix /app/pytest.ini /entrypoint.sh
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)" || exit 1
 
-# Set the entrypoint
 ENTRYPOINT ["/entrypoint.sh"]
-
-# Run application
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+# ==============================================================================
+# Stage 3: Test — extends runtime with pytest, linters, and test suite
+# ==============================================================================
+FROM runtime AS test
+
+USER root
+COPY requirements.txt requirements-dev.txt ./
+RUN pip install --no-cache-dir -r requirements-dev.txt
+COPY --chown=appuser:appuser pytest.ini .
+COPY --chown=appuser:appuser tests/ ./tests/
+USER appuser
+
+# ==============================================================================
+# Stage 4: Production (default final target)
+# ==============================================================================
+FROM runtime AS production

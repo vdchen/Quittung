@@ -1,13 +1,14 @@
 import os
 import uuid
-from typing import Optional
-from fastapi import APIRouter, HTTPException, status, Depends
-from fastapi.responses import FileResponse
+
 from celery.result import AsyncResult
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import FileResponse
+from fastapi_limiter.depends import RateLimiter
+
+from app.api.deps import get_api_key
 from app.core.celery_app import celery_app
 from app.tasks.worker import generate_export_task
-from app.api.deps import get_api_key
-from fastapi_limiter.depends import RateLimiter
 
 router = APIRouter(
     prefix="/exports",
@@ -17,7 +18,7 @@ router = APIRouter(
 
 # Rate limiting : 20 requests per minute per user
 @router.post("/", status_code=202, dependencies=[Depends(RateLimiter(times=20, seconds=60))])
-async def trigger_export(chat_id: Optional[int] = None):
+async def trigger_export(chat_id: int | None = None):
     """
     Initiates an Excel export task.
     """

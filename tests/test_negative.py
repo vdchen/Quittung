@@ -1,9 +1,12 @@
+from unittest.mock import MagicMock, mock_open, patch
+
 import pytest
-from unittest.mock import patch, mock_open, MagicMock
-from app.tasks.worker import process_receipt_task
+from pydantic import ValidationError
+
 from app.services.ai_service import process_receipt_image
 from app.services.notifications import format_receipt_error_protected
-from pydantic import ValidationError
+from app.tasks.worker import process_receipt_task
+
 
 @pytest.mark.asyncio
 async def test_process_receipt_encrypted_pdf(db_session):

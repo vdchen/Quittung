@@ -1,8 +1,10 @@
 import os
 import time
 from unittest.mock import patch
-from app.tasks.worker import cleanup_uploads_task
+
 from app.core.config import settings
+from app.tasks.worker import cleanup_uploads_task
+
 
 def test_cleanup_uploads_task(tmp_path):
     """

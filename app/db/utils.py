@@ -1,5 +1,6 @@
-import asyncpg
 import logging
+
+import asyncpg
 from sqlalchemy.engine.url import make_url
 
 logger = logging.getLogger(__name__)

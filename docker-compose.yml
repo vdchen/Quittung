@@ -1,3 +1,13 @@
+x-app-common: &app-common
+  image: quittung:${BUILD_TARGET:-production}
+  build:
+    context: .
+    target: ${BUILD_TARGET:-production}
+  env_file:
+    - ${ENV_FILE:-.env}
+  networks:
+    - quittung_network
+
 services:
   db:
     image: postgres:16-alpine
@@ -40,26 +50,19 @@ services:
           memory: 512M
 
   migrations:
-    build: .
+    <<: *app-common
     command: alembic upgrade head
-    env_file:
-      - ${ENV_FILE:-.env}
     depends_on:
       db:
         condition: service_healthy
-    environment:
-      - DATABASE_URL
-      - REDIS_URL
-    networks:
-      - quittung_network
 
   api:
-    build: .
+    <<: *app-common
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2
+    ports:
+      - "${API_PORT:-8000}:8000"
     volumes:
-      - uploads_data:/app/uploads 
-    env_file:
-      - ${ENV_FILE:-.env}
+      - uploads_data:/app/uploads
     depends_on:
       db:
         condition: service_healthy
@@ -67,12 +70,7 @@ services:
         condition: service_healthy
       migrations:
         condition: service_completed_successfully
-    environment:
-      - DATABASE_URL
-      - REDIS_URL
     restart: unless-stopped
-    networks:
-      - quittung_network
     deploy:
       resources:
         limits:
@@ -80,12 +78,10 @@ services:
           memory: 512M
 
   worker:
-    build: .
+    <<: *app-common
     command: celery -A app.core.celery_app worker --loglevel=info --concurrency=4
     volumes:
       - uploads_data:/app/uploads
-    env_file:
-      - ${ENV_FILE:-.env}
     depends_on:
       redis:
         condition: service_healthy
@@ -93,12 +89,7 @@ services:
         condition: service_healthy
       migrations:
         condition: service_completed_successfully
-    environment:
-      - DATABASE_URL
-      - REDIS_URL
     restart: unless-stopped
-    networks:
-      - quittung_network
     deploy:
       resources:
         limits:
@@ -106,10 +97,8 @@ services:
           memory: 1G
 
   beat:
-    build: .
-    command: celery -A app.core.celery_app beat --loglevel=info
-    env_file:
-      - ${ENV_FILE:-.env}
+    <<: *app-common
+    command: celery -A app.core.celery_app beat --loglevel=info --schedule=/tmp/celerybeat-schedule
     depends_on:
       redis:
         condition: service_healthy
@@ -117,18 +106,12 @@ services:
         condition: service_healthy
       migrations:
         condition: service_completed_successfully
-    environment:
-      - DATABASE_URL
-      - REDIS_URL
     restart: unless-stopped
-    networks:
-      - quittung_network
     deploy:
       resources:
         limits:
           cpus: '0.25'
           memory: 128M
-
 
 networks:
   quittung_network:

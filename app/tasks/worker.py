@@ -1,27 +1,30 @@
 import asyncio
+import os
+from contextlib import asynccontextmanager
+
+import httpx
 from celery import current_task
 from celery.exceptions import Retry
-import httpx
-import os
-from app.core.config import settings
+from sqlalchemy.ext.asyncio import async_sessionmaker as _async_sessionmaker
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
+
 from app.core.celery_app import celery_app
+from app.core.config import settings
 from app.core.logging import get_logger
 from app.services.ai_service import process_receipt_image
-from app.services.receipt_service import save_extracted_receipt
 from app.services.export_service import generate_expenses_report
 from app.services.notifications import (
-    format_receipt_success,
-    format_receipt_duplicate,
-    format_receipt_error_protected,
-    format_receipt_error_generic,
-    format_receipt_error_ai_validation,
-    format_receipt_error_ai_unavailable,
-    format_export_error,
     format_export_empty,
+    format_export_error,
+    format_receipt_duplicate,
+    format_receipt_error_ai_unavailable,
+    format_receipt_error_ai_validation,
+    format_receipt_error_generic,
+    format_receipt_error_protected,
+    format_receipt_success,
 )
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker as _async_sessionmaker
-from sqlalchemy.pool import NullPool
-from contextlib import asynccontextmanager
+from app.services.receipt_service import save_extracted_receipt
 
 logger = get_logger(__name__)
 
@@ -177,12 +180,12 @@ def process_receipt_task(file_path: str, mime_type: str, chat_id: int | None = N
                 if chat_id and retries >= max_retries:
                     await send_telegram_message(chat_id, format_receipt_error_ai_validation())
                 if current_task and retries < max_retries:
-                    raise current_task.retry(exc=e)
+                    raise current_task.retry(exc=e) from e
                 return {"status": "error", "message": "AI validation failed"}
 
             # If we haven't reached max retries, trigger a retry
             if current_task and retries < max_retries:
-                raise current_task.retry(exc=e)
+                raise current_task.retry(exc=e) from e
 
             # Max retries reached — notify user
             if chat_id:
@@ -244,7 +247,7 @@ def generate_export_task(file_name: str, chat_id: int | None = None):
                 chat_id=chat_id,
             )
             if current_task and retries < max_retries:
-                raise current_task.retry(exc=e)
+                raise current_task.retry(exc=e) from e
 
             if chat_id:
                 await send_telegram_message(chat_id, format_export_error())

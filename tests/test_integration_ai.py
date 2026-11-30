@@ -1,7 +1,10 @@
+from unittest.mock import MagicMock, mock_open, patch
+
 import pytest
-from unittest.mock import MagicMock, patch, mock_open
-from app.tasks.worker import process_receipt_task
+
 from app.services.notifications import format_receipt_error_ai_validation
+from app.tasks.worker import process_receipt_task
+
 
 @pytest.mark.asyncio
 async def test_worker_with_malformed_ai_json(db_session):
