@@ -102,6 +102,30 @@ async def test_get_export_status_failure(client):
 
 
 @pytest.mark.asyncio
+async def test_trigger_export_and_in_progress_or_missing_disk_file(client):
+    """Verify POST /exports queues background task and handles STARTED and purged-file states."""
+    with patch("app.api.endpoints.v1.exports.generate_export_task.delay") as mock_delay:
+        mock_delay.return_value.id = "exp-123"
+        trig = await client.post(get_url("/exports/?chat_id=42"), headers=AUTH_HEADERS)
+        assert trig.status_code == 202
+        assert trig.json()["task_id"] == "exp-123"
+
+    with patch("app.api.endpoints.v1.exports.AsyncResult") as mock_res:
+        mock_res.return_value.state = "STARTED"
+        mock_res.return_value.info = {"step": "building"}
+        in_prog = await client.get(get_url("/exports/status/exp-123"), headers=AUTH_HEADERS)
+        assert in_prog.status_code == 200
+        assert in_prog.json()["status"] == "STARTED"
+
+    with patch("app.api.endpoints.v1.exports.AsyncResult") as mock_res:
+        mock_res.return_value.state = "SUCCESS"
+        mock_res.return_value.result = {"file_path": "/nonexistent/purged.xlsx"}
+        purged = await client.get(get_url("/exports/status/exp-123"), headers=AUTH_HEADERS)
+        assert purged.status_code == 200
+        assert "not found on disk" in purged.json()["message"]
+
+
+@pytest.mark.asyncio
 async def test_upload_receipt_invalid_type(client):
     files = {"file": ("test.txt", b"hello world", "text/plain")}
     response = await client.post(

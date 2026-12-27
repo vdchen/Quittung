@@ -229,3 +229,81 @@ async def test_get_bot_missing_token():
             _get_bot()
         assert exc.value.status_code == 503
         assert "TELEGRAM_BOT_TOKEN missing" in exc.value.detail
+
+
+@pytest.mark.asyncio
+async def test_download_telegram_file_streaming_and_help_handler(tmp_path):
+    """Verify _download_telegram_file handles 200 OK stream, HTTP errors, and mid-stream size overflow."""
+    from app.api.endpoints.v1.telegram import _download_telegram_file, command_help_handler
+
+    # /help handler
+    help_msg = AsyncMock(spec=types.Message)
+    help_msg.answer = AsyncMock()
+    await command_help_handler(help_msg)
+    help_msg.answer.assert_called_once()
+    assert "/link" in help_msg.answer.call_args[0][0]
+
+    # Photo too large rejection
+    big_photo_msg = AsyncMock(spec=types.Message)
+    big_photo_msg.chat = MagicMock(id=321)
+    p_mock = MagicMock(spec=types.PhotoSize, file_id="big_p")
+    big_photo_msg.photo = [p_mock]
+    big_photo_msg.answer = AsyncMock()
+    mock_bot = _make_mock_bot("photos/big.jpg")
+    with (
+        patch("app.api.endpoints.v1.telegram._get_bot", return_value=mock_bot),
+        patch(
+            "app.api.endpoints.v1.telegram._download_telegram_file",
+            new_callable=AsyncMock,
+            return_value=(False, "file_too_large"),
+        ),
+    ):
+        await handle_webhook_photo(big_photo_msg)
+        assert "too large" in big_photo_msg.answer.call_args[0][0].lower()
+
+    # Streaming download: 200 OK success, 404 failure, and size cap deletion
+    class _FakeStreamResp:
+        def __init__(self, status_code: int, chunks: list[bytes]):
+            self.status_code = status_code
+            self._chunks = chunks
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def aiter_bytes(self, _chunk_size: int):
+            for c in self._chunks:
+                yield c
+
+    def _patch_stream_client(mock_http, resp_obj):
+        inst = MagicMock()
+        inst.stream.return_value = resp_obj
+        cm = AsyncMock()
+        cm.__aenter__.return_value = inst
+        cm.__aexit__.return_value = False
+        mock_http.return_value = cm
+
+    dest_ok = tmp_path / "dl_ok.jpg"
+    with patch("app.api.endpoints.v1.telegram.httpx.AsyncClient") as mock_http:
+        _patch_stream_client(mock_http, _FakeStreamResp(200, [b"hello-", b"world"]))
+        ok, reason = await _download_telegram_file("https://example.org/f.jpg", str(dest_ok))
+        assert ok is True and reason is None
+        assert dest_ok.read_bytes() == b"hello-world"
+
+    dest_404 = tmp_path / "dl_404.jpg"
+    with patch("app.api.endpoints.v1.telegram.httpx.AsyncClient") as mock_http:
+        _patch_stream_client(mock_http, _FakeStreamResp(404, []))
+        ok, reason = await _download_telegram_file("https://example.org/404.jpg", str(dest_404))
+        assert ok is False and reason == "download_failed"
+
+    dest_big = tmp_path / "dl_big.jpg"
+    with (
+        patch("app.api.endpoints.v1.telegram.httpx.AsyncClient") as mock_http,
+        patch("app.api.endpoints.v1.telegram._MAX_BYTES", 5),
+    ):
+        _patch_stream_client(mock_http, _FakeStreamResp(200, [b"123456789"]))
+        ok, reason = await _download_telegram_file("https://example.org/big.jpg", str(dest_big))
+        assert ok is False and reason == "file_too_large"
+        assert not dest_big.exists()

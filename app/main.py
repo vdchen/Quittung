@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
+from app.__version__ import __version__
 from app.api.endpoints.v1.api import api_router
 from app.core.config import settings
 from app.core.logging import configure_logging, get_logger
@@ -24,7 +25,7 @@ async def lifespan(_app: FastAPI):
     """
     Initialize infrastructure connections on startup; tear them down on shutdown.
     """
-    logger.info("application_startup", environment=settings.ENVIRONMENT)
+    logger.info("application_startup", environment=settings.ENVIRONMENT, version=__version__)
 
     r = redis.from_url(settings.REDIS_URL, encoding="utf-8", decode_responses=True)
     await FastAPILimiter.init(r)
@@ -41,6 +42,7 @@ def get_application() -> FastAPI:
     """
     _app = FastAPI(
         title=settings.PROJECT_NAME,
+        version=__version__,
         lifespan=lifespan,
         # Hide docs in production
         docs_url=None if settings.ENVIRONMENT == "production" else "/docs",
@@ -74,7 +76,7 @@ async def health_check():
     only if all dependencies are reachable; otherwise returns HTTP 503 so
     orchestrators (Kubernetes, Docker, load balancers) stop routing traffic.
     """
-    health = {"status": "ok", "checks": {}}
+    health = {"status": "ok", "version": __version__, "checks": {}}
 
     # --- Redis check ---
     try:
@@ -113,4 +115,4 @@ async def health_check():
 
 @app.get("/", tags=["System"])
 async def root():
-    return {"status": "Quittung API is online"}
+    return {"status": "Quittung API is online", "version": __version__}
