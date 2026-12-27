@@ -151,7 +151,51 @@ async def test_send_telegram_message_network_error():
                 await send_telegram_message(12345, "Test message")
 
                 mock_log.error.assert_called()
-                # structlog logs structured events — verify the event key and error field
                 call_kwargs = mock_log.error.call_args
                 event_name = call_kwargs[0][0] if call_kwargs[0] else call_kwargs[1].get("event", "")
                 assert "telegram" in event_name.lower() or "request" in event_name.lower()
+
+
+@pytest.mark.asyncio
+async def test_export_task_empty_and_failure_and_document_upload(db_session, tmp_path):
+    """Verify empty export notifies user, failed export notifies after max retries, and send_telegram_document uploads file."""
+    from app.services.notifications import format_export_empty, format_export_error
+    from app.tasks.worker import send_telegram_document
+
+    # 1. Empty export notifies user with format_export_empty
+    with (
+        patch("app.tasks.worker.async_session_maker") as mock_session_factory,
+        patch("app.tasks.worker.generate_expenses_report", new_callable=AsyncMock, return_value=None),
+        patch("app.tasks.worker.send_telegram_message", new_callable=AsyncMock) as mock_msg,
+    ):
+        mock_session_factory.return_value.__aenter__.return_value = db_session
+        res = await generate_export_task("empty.xlsx", chat_id=4040)
+        assert res["status"] == "completed"
+        mock_msg.assert_awaited_once_with(chat_id=4040, text=format_export_empty())
+
+    # 2. Export failure after max retries notifies user with format_export_error
+    with (
+        patch("app.tasks.worker.async_session_maker", side_effect=RuntimeError("Disk full")),
+        patch("app.tasks.worker.send_telegram_message", new_callable=AsyncMock) as mock_msg,
+        patch("app.tasks.worker.current_task") as mock_task,
+    ):
+        mock_task.request.retries = 3
+        mock_task.max_retries = 3
+        res = await generate_export_task("err.xlsx", chat_id=4040)
+        assert res["status"] == "error"
+        mock_msg.assert_awaited_once_with(4040, format_export_error())
+
+    # 3. send_telegram_document multipart POST
+    doc_file = tmp_path / "report.xlsx"
+    doc_file.write_bytes(b"xlsx-bytes")
+    with (
+        patch("app.tasks.worker.settings") as mock_settings,
+        patch("app.tasks.worker.httpx.AsyncClient") as mock_client_class,
+    ):
+        mock_settings.TELEGRAM_BOT_TOKEN = "fake-token"
+        mock_inst = mock_client_class.return_value.__aenter__.return_value
+        mock_resp = AsyncMock()
+        mock_resp.raise_for_status = lambda: None
+        mock_inst.post = AsyncMock(return_value=mock_resp)
+        await send_telegram_document(12345, str(doc_file), caption="Report")
+        mock_inst.post.assert_awaited_once()

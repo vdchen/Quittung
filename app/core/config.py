@@ -28,7 +28,15 @@ class Settings(BaseSettings):
 
     # Security
     API_KEY: str | None = None
-    CORS_ORIGINS: list[str] | str = ["http://localhost:8000"]
+    JWT_SECRET_KEY: str = "change-me-in-production-jwt-secret-key-min-32-chars"
+    JWT_ALGORITHM: str = "HS256"
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    JWT_REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    CORS_ORIGINS: list[str] | str = [
+        "http://localhost:8000",
+        "http://localhost:3000",
+        "http://localhost:5173",
+    ]
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
