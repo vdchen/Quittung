@@ -103,7 +103,12 @@ async def send_telegram_document(chat_id: int, file_path: str, caption: str = ""
     retry_backoff=True,
     retry_jitter=True,
 )
-def process_receipt_task(file_path: str, mime_type: str, chat_id: int | None = None):
+def process_receipt_task(
+    file_path: str,
+    mime_type: str,
+    chat_id: int | None = None,
+    user_id: int | None = None,
+):
     """
     Celery task that processes a receipt file end-to-end with retries for transient failures.
     """
@@ -122,6 +127,7 @@ def process_receipt_task(file_path: str, mime_type: str, chat_id: int | None = N
                     extraction=extraction,
                     telegram_id=chat_id,
                     file_path=file_path,
+                    user_id=user_id,
                 )
 
                 # 3. Duplicate guard
@@ -140,6 +146,7 @@ def process_receipt_task(file_path: str, mime_type: str, chat_id: int | None = N
                 receipt_id=receipt_obj.id,
                 merchant=receipt_obj.merchant_name,
                 chat_id=chat_id,
+                user_id=user_id,
             )
             return {"status": "success", "id": receipt_obj.id}
 
@@ -210,7 +217,11 @@ def process_receipt_task(file_path: str, mime_type: str, chat_id: int | None = N
     max_retries=3,
     retry_backoff=True,
 )
-def generate_export_task(file_name: str, chat_id: int | None = None):
+def generate_export_task(
+    file_name: str,
+    chat_id: int | None = None,
+    user_id: int | None = None,
+):
     """
     Task to generate an Excel report with retries for transient DB/IO failures.
     """
@@ -218,7 +229,10 @@ def generate_export_task(file_name: str, chat_id: int | None = None):
         try:
             async with async_session_maker() as db:
                 output_path = await generate_expenses_report(
-                    db, telegram_id=chat_id, file_name=file_name
+                    db,
+                    telegram_id=chat_id,
+                    file_name=file_name,
+                    user_id=user_id,
                 )
 
                 if output_path and chat_id:
@@ -230,7 +244,12 @@ def generate_export_task(file_name: str, chat_id: int | None = None):
                 elif chat_id:
                     await send_telegram_message(chat_id=chat_id, text=format_export_empty())
 
-                logger.info("export_completed", file_name=file_name, chat_id=chat_id)
+                logger.info(
+                    "export_completed",
+                    file_name=file_name,
+                    chat_id=chat_id,
+                    user_id=user_id,
+                )
                 return {"status": "completed", "file_path": output_path}
 
         except Retry:
@@ -268,9 +287,14 @@ def generate_export_task(file_name: str, chat_id: int | None = None):
 def cleanup_uploads_task():
     """
     Periodic task to delete files from the uploads directory that are older
-    than settings.UPLOAD_CLEANUP_HOURS (default: 24h).
+    than settings.UPLOAD_CLEANUP_HOURS (default: 24h) and clear their
+    Receipt.file_path references in PostgreSQL so no broken paths remain.
     """
     import time
+
+    from sqlalchemy import update
+
+    from app.models.receipt import Receipt
 
     upload_dir = settings.UPLOAD_DIR
     if not os.path.exists(upload_dir):
@@ -278,7 +302,7 @@ def cleanup_uploads_task():
 
     now = time.time()
     cutoff = now - (settings.UPLOAD_CLEANUP_HOURS * 3600)
-    deleted_count = 0
+    deleted_paths: list[str] = []
 
     for filename in os.listdir(upload_dir):
         file_path = os.path.join(upload_dir, filename)
@@ -287,10 +311,28 @@ def cleanup_uploads_task():
             if file_mtime < cutoff:
                 try:
                     os.remove(file_path)
-                    deleted_count += 1
+                    deleted_paths.append(file_path)
                     logger.info("upload_deleted", filename=filename)
                 except Exception as e:
                     logger.error("upload_delete_failed", filename=filename, error=str(e))
 
-    logger.info("cleanup_completed", deleted_count=deleted_count)
-    return {"status": "success", "deleted_count": deleted_count}
+    async def _clear_db_paths():
+        if deleted_paths:
+            async with async_session_maker() as db:
+                await db.execute(
+                    update(Receipt)
+                    .where(Receipt.file_path.in_(deleted_paths))
+                    .values(file_path=None)
+                )
+                await db.commit()
+        logger.info("cleanup_completed", deleted_count=len(deleted_paths))
+        return {"status": "success", "deleted_count": len(deleted_paths)}
+
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+
+    if loop and loop.is_running():
+        return loop.create_task(_clear_db_paths())
+    return asyncio.run(_clear_db_paths())

@@ -2,11 +2,6 @@
 app/services/notifications.py
 ------------------------------
 Centralised notification message formatters.
-
-Keeping presentation logic (HTML templates, emoji, formatting) here means:
-  - The worker stays focused on orchestration.
-  - Adding a new channel (Slack, email) requires zero changes to worker.py.
-  - Messages can be unit-tested without any Celery/DB context.
 """
 
 import html
@@ -17,26 +12,39 @@ from app.schemas.receipt import ReceiptExtractionSchema
 def format_receipt_success(extraction: ReceiptExtractionSchema) -> str:
     """
     Build the HTML notification sent to the user after a receipt is
-    successfully processed.
+    successfully processed, including VAT/MwSt and deductible tags.
     """
     merchant = html.escape(extraction.merchant_name or "Unknown")
     date_str = extraction.date.strftime("%Y-%m-%d") if extraction.date else "N/A"
-    total = extraction.total_amount or 0.00
-    currency = extraction.currency or "€"
+    total = extraction.total_amount
+    currency = html.escape(extraction.currency or "EUR")
 
     items_text = ""
     if extraction.items:
         items_text = "<b>📦 Items:</b>\n"
         for item in extraction.items:
-            name = html.escape(
-                item.get("name", "Item") if isinstance(item, dict)
+            raw_name = (
+                item.get("name", "Item")
+                if isinstance(item, dict)
                 else getattr(item, "name", "Item")
             )
+            name = html.escape(str(raw_name))
             price = (
-                item.get("price", 0.0) if isinstance(item, dict)
+                item.get("price", 0.0)
+                if isinstance(item, dict)
                 else getattr(item, "price", 0.0)
             )
-            items_text += f" • {name} | {price} {currency}\n"
+            deductible = (
+                item.get("is_tax_deductible", False)
+                if isinstance(item, dict)
+                else getattr(item, "is_tax_deductible", False)
+            )
+            tax_badge = " 🧾" if deductible else ""
+            items_text += f" • {name} | {price} {currency}{tax_badge}\n"
+
+    tax_line = ""
+    if extraction.total_tax is not None:
+        tax_line = f"\n🏛️ <b>Incl. VAT (MwSt):</b> {extraction.total_tax} {currency}"
 
     return (
         f"✅ <b>Receipt Processed</b>\n"
@@ -47,6 +55,7 @@ def format_receipt_success(extraction: ReceiptExtractionSchema) -> str:
         f"{items_text}"
         f"━━━━━━━━━━━━━━━\n"
         f"💰 <b>Total Amount:</b> {total} {currency}"
+        f"{tax_line}"
     )
 
 

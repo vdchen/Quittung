@@ -6,7 +6,7 @@ from alembic import context
 
 # 1. Imports
 from app.db.base import Base
-from app.models.receipt import Receipt, LineItem
+from app.models import LineItem, Receipt, TelegramLinkCode, User  # noqa: F401
 from app.core.config import settings
 
 DATABASE_URL = settings.DATABASE_URL

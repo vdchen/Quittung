@@ -113,6 +113,24 @@ services:
           cpus: '0.25'
           memory: 128M
 
+  frontend:
+    build:
+      context: ./frontend
+      target: production
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      api:
+        condition: service_started
+    restart: unless-stopped
+    networks:
+      - quittung_network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 128M
+
 networks:
   quittung_network:
     driver: bridge
