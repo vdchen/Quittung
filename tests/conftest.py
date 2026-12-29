@@ -57,6 +57,10 @@ async def clean_db():
         async with test_engine.begin() as conn:
             await conn.run_sync(Base.metadata.drop_all)
             await conn.run_sync(Base.metadata.create_all)
+        if FastAPILimiter.redis is not None:
+            limiter_keys = [k async for k in FastAPILimiter.redis.scan_iter("fastapi-limiter*")]
+            if limiter_keys:
+                await FastAPILimiter.redis.delete(*limiter_keys)
     yield
 
 

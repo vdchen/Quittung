@@ -1,0 +1,11 @@
+node_modules
+dist
+coverage
+.vite
+*.tsbuildinfo
+.env
+.env.*
+Dockerfile
+README*
+.DS_Store
+Thumbs.db

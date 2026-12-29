@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import jwt
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
+from fastapi_limiter.depends import RateLimiter
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -44,7 +45,12 @@ def _set_refresh_cookie(response: Response, refresh_token: str, ttl_seconds: int
     )
 
 
-@router.post("/register", response_model=AuthTokenResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    response_model=AuthTokenResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(RateLimiter(times=10, seconds=60))],
+)
 async def register_user(
     payload: RegisterRequest,
     response: Response,
@@ -80,7 +86,11 @@ async def register_user(
     )
 
 
-@router.post("/login", response_model=AuthTokenResponse)
+@router.post(
+    "/login",
+    response_model=AuthTokenResponse,
+    dependencies=[Depends(RateLimiter(times=10, seconds=60))],
+)
 async def login_user(
     payload: LoginRequest,
     response: Response,
@@ -109,7 +119,11 @@ async def login_user(
     )
 
 
-@router.post("/refresh", response_model=AuthTokenResponse)
+@router.post(
+    "/refresh",
+    response_model=AuthTokenResponse,
+    dependencies=[Depends(RateLimiter(times=20, seconds=60))],
+)
 async def refresh_access_token(
     response: Response,
     refresh_cookie: str | None = Cookie(default=None, alias=REFRESH_COOKIE_NAME),

@@ -125,3 +125,56 @@ async def test_auth_validation_and_invalid_jwt_rejected(client):
         headers={"Authorization": "Bearer not.a.valid.jwt"},
     )
     assert unauth.status_code == 401
+
+
+def test_production_settings_reject_placeholder_or_short_secrets():
+    """Production environment must reject placeholder or short secrets at startup."""
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    base_kwargs = {
+        "ENVIRONMENT": "production",
+        "DATABASE_URL": "postgresql+asyncpg://u:p@db/d",
+        "REDIS_URL": "redis://r:6379/0",
+        "TELEGRAM_WEBHOOK_SECRET": "valid-prod-webhook-secret-1234567890",
+        "API_KEY": "valid-prod-api-key-1234567890",
+        "JWT_SECRET_KEY": "valid-prod-jwt-secret-key-minimum-32-chars-ok",
+    }
+
+    # Valid production secrets pass
+    prod = Settings(**base_kwargs)
+    assert prod.ENVIRONMENT == "production"
+
+    # Default placeholder JWT_SECRET_KEY rejected
+    with pytest.raises(ValidationError):
+        Settings(
+            **{
+                **base_kwargs,
+                "JWT_SECRET_KEY": "change-me-in-production-jwt-secret-key-min-32-chars",
+            }
+        )
+
+    # Short JWT_SECRET_KEY rejected
+    with pytest.raises(ValidationError):
+        Settings(**{**base_kwargs, "JWT_SECRET_KEY": "too-short"})
+
+    # Placeholder API_KEY rejected
+    with pytest.raises(ValidationError):
+        Settings(**{**base_kwargs, "API_KEY": "CHANGE_ME_your_api_key_here"})
+
+    # Placeholder TELEGRAM_WEBHOOK_SECRET rejected
+    with pytest.raises(ValidationError):
+        Settings(**{**base_kwargs, "TELEGRAM_WEBHOOK_SECRET": "CHANGE_ME_secret"})
+
+
+@pytest.mark.asyncio
+async def test_auth_login_rate_limiting_blocks_brute_force(client):
+    """POST /auth/login must allow 10 attempts/min and return 429 on the 11th."""
+    payload = {"email": "bruteforce@example.de", "password": "WrongPassword!"}
+    for attempt in range(10):
+        resp = await client.post(get_url("/auth/login"), json=payload)
+        assert resp.status_code == 401, f"Expected 401 on attempt {attempt + 1}, got {resp.status_code}"
+
+    blocked = await client.post(get_url("/auth/login"), json=payload)
+    assert blocked.status_code == 429
