@@ -32,7 +32,7 @@ export default function Layout() {
                 Quittung
               </div>
               <div className="text-[11px] text-slate-500">
-                v2.0.0 · Tax Cabinet
+                v2.0.1 · Tax Cabinet
               </div>
             </div>
           </div>
