@@ -39,6 +39,10 @@ data
 .DS_Store
 Thumbs.db
 
+# Frontend (built by frontend/Dockerfile)
+frontend
+
 # Documentation
 README.md
+CHANGELOG.md
 LICENSE

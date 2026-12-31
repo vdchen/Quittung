@@ -1,14 +1,14 @@
 # Quittung
 
 [![CI](https://github.com/vdchen/Quittung/actions/workflows/tests.yml/badge.svg)](https://github.com/vdchen/Quittung/actions/workflows/tests.yml)
-![Version](https://img.shields.io/badge/version-2.0.0-0f172a)
+![Version](https://img.shields.io/badge/version-2.0.1-0f172a)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11+-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.128-009688?logo=fastapi&logoColor=white)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
-**Quittung** (`v2.0.0`) is a multi-user, Germany-first receipt ingestion, expense analytics, and tax-estimation platform built with **FastAPI**, **Celery**, **PostgreSQL 16**, **Google Gemini 2.5 Flash**, and a **React + TypeScript Personal Cabinet**.
+**Quittung** (`v2.0.1`) is a multi-user, Germany-first receipt ingestion, expense analytics, and tax-estimation platform built with **FastAPI**, **Celery**, **PostgreSQL 16**, **Google Gemini 2.5 Flash**, and a **React + TypeScript Personal Cabinet**.
 
 Capture receipts via the **Telegram Bot** or **Web Personal Cabinet**, extract full German *Beleg* metadata (7% / 19% / 0% *MwSt* breakdown, payment method, *USt-IdNr.*, *Bon-Nr.*) with a **2-level category taxonomy** (`Groceries` → `Bakery`, `Dairy`, `Deposit`, etc., alongside `Restaurants`, `Office Supplies`, `Work Equipment`, `Software`, `Travel`, `Telecom`, `Education`, `Medical`, and `Handwerker`), edit line-item deductibility inline, estimate annual tax refunds under **§ 32a EStG**, and export multi-sheet Excel reports including a dedicated **`Tax Summary`** sheet.
 

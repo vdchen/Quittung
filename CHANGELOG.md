@@ -5,6 +5,13 @@ All notable changes to **Quittung** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1] - 2026-12-29
+
+### Security & Operations
+- **Fail-Closed Production Secret Validation**: Reject application startup when `ENVIRONMENT=production` if `JWT_SECRET_KEY` is shorter than 32 characters or uses a placeholder, or if `API_KEY` / `TELEGRAM_WEBHOOK_SECRET` uses placeholder values.
+- **Auth Endpoint Rate Limiting**: Added Redis sliding-window rate limits on `/api/v1/auth/register` (`10/min`), `/api/v1/auth/login` (`10/min`), and `/api/v1/auth/refresh` (`20/min`) to mitigate credential brute-force attacks.
+- **Frontend Container & Nginx Hardening**: Added `server_tokens off;`, security response headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`), native container `HEALTHCHECK`, and isolated `.dockerignore` build contexts.
+
 ## [2.0.0] - 2026-12-27
 
 ### Added

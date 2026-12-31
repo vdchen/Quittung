@@ -1,6 +1,6 @@
 import os
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -74,6 +74,27 @@ class Settings(BaseSettings):
         "image/heif",
         "application/pdf",
     ]
+
+    @model_validator(mode="after")
+    def validate_production_secrets(self) -> "Settings":
+        if self.ENVIRONMENT.strip().lower() != "production":
+            return self
+
+        jwt_key = (self.JWT_SECRET_KEY or "").strip()
+        if len(jwt_key) < 32 or jwt_key.lower().startswith(("change-me", "change_me")):
+            raise ValueError(
+                "JWT_SECRET_KEY must be at least 32 characters and not a placeholder in production"
+            )
+
+        if self.API_KEY and self.API_KEY.strip().lower().startswith(("change-me", "change_me")):
+            raise ValueError("API_KEY cannot use a placeholder value in production")
+
+        webhook_secret = (self.TELEGRAM_WEBHOOK_SECRET or "").strip()
+        if webhook_secret.lower().startswith(("change-me", "change_me")):
+            raise ValueError(
+                "TELEGRAM_WEBHOOK_SECRET cannot use a placeholder value in production"
+            )
+        return self
 
     model_config = SettingsConfigDict(
         env_file=TARGET_ENV_FILE,
